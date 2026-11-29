@@ -3,19 +3,13 @@ import torch.nn as nn
 import numpy as np
 import torch.nn.functional as F 
 import matplotlib.pyplot as plt
-from .dataloader import train_loader, val_loader
 from sklearn.metrics import accuracy_score,recall_score, precision_score, f1_score, confusion_matrix,average_precision_score
 from .data import load_data,preprocess_data,split_data,impute_and_standardize,data_encode
-import joblib
+from .dataloader import load_data_dataloader
+
 
 
 from .train import APSClassifier
-
-x, y = load_data()
-y = data_encode(y)
-x_train, y_train, x_val, y_val = split_data(x, y)
-x_train, x_val, impute, standardize = impute_and_standardize(x_train, x_val)
-x_train, x_val, y_train, y_val = preprocess_data(x_train, x_val, y_train, y_val)
 
 
 def predict_train_proba(model, val_loader):
@@ -35,6 +29,8 @@ def predict_train_proba(model, val_loader):
 def train_threshold_classifier(random_state):
     torch.manual_seed(random_state)
     model = APSClassifier()
+    train_loader,val_loader,impute,standardize = load_data_dataloader()
+    y_val = val_loader.dataset.y
     train_losses, val_losses, best_val_loss, best_epoch, epochs,epoch,average_train_loss, average_val_loss = model.fit(train_loader, val_loader, epochs=120,resume_train=False,random_state=random_state)
 
     model_probabilities =(predict_train_proba(model, val_loader))
@@ -63,7 +59,7 @@ def train_threshold_classifier(random_state):
         
     best_result = min(train_threshold_results, key=lambda result: result['total_cost'], default=None)
 
-    return model, train_threshold_results, model_probabilities, y_val, best_result
+    return model, train_threshold_results, model_probabilities, y_val, best_result,impute,standardize
 
 def train_average_precision_at_three_seeds():
     seeds = [42, 67,69]
@@ -71,7 +67,7 @@ def train_average_precision_at_three_seeds():
 
     for seed in seeds:
         random_state=seed
-        model, _, model_probabilities, y_val, best_result = train_threshold_classifier(random_state)
+        model, _, model_probabilities, y_val, best_result,impute,standardize = train_threshold_classifier(random_state)
         average_precision = average_precision_score(y_val, model_probabilities)
         average_precisions.append(average_precision)
 
@@ -86,11 +82,16 @@ mean_ap = train_average_precision_at_three_seeds()
 
 def main():
     
-    model, threshold_results, model_probabilities,y_val, best_result = train_threshold_classifier(random_state=42)
+    model, threshold_results, model_probabilities,y_val, best_result,impute,standardize = train_threshold_classifier(random_state=42)
 
-    train_threshold_classifier_save = joblib.dump(model.state_dict(), 'train_test_threshold_classifier.pkl')
-    
-    train_threshold_classifier_threshold = joblib.dump(best_result['threshold'], 'train_test_threshold.pkl')
+    torch.save({
+        "model_state": model.state_dict(),
+        "threshold": best_result["threshold"],
+        "imputer_statistics": torch.tensor(impute.statistics_, dtype=torch.float32),
+        "scaler_mean": torch.tensor(standardize.mean_, dtype=torch.float32),
+        "scaler_scale": torch.tensor(standardize.scale_, dtype=torch.float32)
+        }, "best_model_42.pth")
+
 
 
     print("APS Classifier results for different thresholds:")
