@@ -29,9 +29,10 @@ jobs:
       - name: Run tests
         run: python -m pytest -v
 
-      - name: Reproduce (smoke train, released checkpoint, metric check)
+      - name: Reproduce (split, smoke train, released checkpoint, metric check)
         run: |
           mkdir -p runs
+
           python - <<'PYEOF'
           import json
           import pathlib
@@ -40,27 +41,69 @@ jobs:
           import tomllib
           import urllib.request
 
-          cfg = tomllib.loads(pathlib.Path("pyproject.toml").read_text()).get("tool", {}).get("reproduce")
+          cfg = tomllib.loads(
+              pathlib.Path("pyproject.toml").read_text()
+          ).get("tool", {}).get("reproduce")
+
           if cfg is None:
-              print("::warning::[tool.reproduce] is missing from pyproject.toml, so the reproduce checks were skipped")
+              print("::warning::[tool.reproduce] is missing from pyproject.toml")
               sys.exit(0)
 
           def run(args, **subs):
-              args = [subs[a[1:-1]] if a.startswith("{") and a.endswith("}") else a for a in args]
+              args = [
+                  subs[a[1:-1]] if a.startswith("{") and a.endswith("}") else a
+                  for a in args
+              ]
               print("RUN:", sys.executable, *args, flush=True)
               subprocess.run([sys.executable, *args], check=True)
 
+          # 1. Check split reproducibility
+          run(cfg["split"], split_out="split_a.json")
+          run(cfg["split"], split_out="split_b.json")
+
+          split_a = json.loads(pathlib.Path("split_a.json").read_text())
+          split_b = json.loads(pathlib.Path("split_b.json").read_text())
+
+          assert split_a == split_b, "Split is not reproducible"
+
+          # 2. Check there is no train/validation overlap
+          train_indices = set(split_a["train"])
+          val_indices = set(split_a["val"])
+
+          assert not train_indices.intersection(val_indices), \
+              "Train/validation overlap detected"
+
+          print("Split reproducibility and overlap checks passed")
+
+          # 3. Smoke training
           run(cfg["train_smoke"])
 
-          urllib.request.urlretrieve(cfg["checkpoint_url"], "checkpoint.pt")
-          run(cfg["evaluate"], checkpoint="checkpoint.pt", metrics_out="metrics.json")
+          # 4. Download released checkpoint
+          urllib.request.urlretrieve(
+              cfg["checkpoint_url"],
+              "checkpoint.pt"
+          )
 
+          # 5. Evaluate checkpoint
+          run(
+              cfg["evaluate"],
+              checkpoint="checkpoint.pt",
+              metrics_out="metrics.json"
+          )
+
+          # 6. Compare measured and claimed metric
           metrics = json.loads(pathlib.Path("metrics.json").read_text())
+
           measured = metrics[cfg["metric_name"]]
           claimed = cfg["metric_value"]
           tol = cfg["tolerance"]
+
           print(f"measured={measured} claimed={claimed} tolerance={tol}")
+
           if abs(measured - claimed) > tol:
-              sys.exit(f"FAIL: {cfg['metric_name']} differs by more than {tol}")
+              sys.exit(
+                  f"FAIL: {cfg['metric_name']} differs by more than {tol}"
+              )
+
           print("OK")
           PYEOF

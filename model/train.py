@@ -17,7 +17,7 @@ class APSClassifier(nn.Module):
         self.w2 = nn.Linear(64,2)
         self.a1 = nn.ReLU()
         self.loss_function = nn.CrossEntropyLoss()
-        self.optimizer = torch.optim.SGD(self.parameters(), lr=0.01)
+        self.optimizer = torch.optim.SGD(self.parameters(), lr=0.01,momentum=0.9)
         self.epochs_no_improve = 0
         self.best_val_loss = float('inf')
         self.best_epoch = 0
