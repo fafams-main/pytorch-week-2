@@ -7,6 +7,8 @@ from torch import nn
 from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import StandardScaler
 from sklearn.impute import SimpleImputer
+import json
+import argparse
 
 torch.manual_seed(42)
 
@@ -41,6 +43,16 @@ def split_data(x, y):
 
 x_train, y_train, x_val, y_val = split_data(x, y)
 
+def save_split_indices(x_train,x_val,output_path):
+    split_indices = {
+        "train": x_train.index.tolist(),
+        "val" : x_val.index.tolist()
+    }
+
+    with open(output_path,"w") as file :
+        json.dump(split_indices,file,indent=4)
+
+        print(f"Split Indices Saved in {output_path}")
 
 
 def impute_and_standardize(x_train, x_val):
@@ -94,6 +106,24 @@ def preprocess_test_data(x_test, y_test, impute, standardize):
 x_test, y_test = preprocess_test_data(x_test, y_test, impute, standardize)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description="APS dataset utilities")
+
+    parser.add_argument(
+        "--split",
+        action="store_true",
+        help="Generate and save dataset split indices"
+    )
+
+    parser.add_argument(
+        "--out",
+        type=str,
+        default="split.json",
+        help="Output JSON file for split indices"
+    )
+
+    return parser.parse_args()
+
 print(x_test.dtype)
 print(x_val.dtype)
 print(y_train.dtype)
@@ -105,14 +135,36 @@ print(y_val.shape)
 
 
 if __name__ == "__main__":
-    x, y = load_data()
-    y = data_encode(y)
-    x_train, y_train, x_val, y_val = split_data(x, y)
-    x_train, x_val, impute, standardize = impute_and_standardize(x_train, x_val)
-    x_train, x_val, y_train, y_val = preprocess_data(x_train, x_val, y_train, y_val)
-    x_test, y_test = load_test_data()
-    y_test = data_encode_test(y_test)
-    x_test, y_test = preprocess_test_data(x_test, y_test, impute, standardize)
+    args = parse_args()
+
+    if args.split:
+        x, y = load_data()
+        y = data_encode(y)
+
+        x_train, y_train, x_val, y_val = split_data(x, y)
+
+        save_split_indices(x_train, x_val, args.out)
+
+    else:
+        x, y = load_data()
+        y = data_encode(y)
+
+        x_train, y_train, x_val, y_val = split_data(x, y)
+
+        x_train, x_val, impute, standardize = impute_and_standardize(
+            x_train, x_val
+        )
+
+        x_train, x_val, y_train, y_val = preprocess_data(
+            x_train, x_val, y_train, y_val
+        )
+
+        x_test, y_test = load_test_data()
+        y_test = data_encode_test(y_test)
+
+        x_test, y_test = preprocess_test_data(
+            x_test, y_test, impute, standardize
+        )
 
 
 
