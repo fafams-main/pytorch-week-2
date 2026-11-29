@@ -49,8 +49,8 @@ def parse_args(argv=None):
 
 def run_training(args, epochs):
     # imported here so the dataloaders are only built when training
-    from .dataloader import train_loader, val_loader
-
+    from .dataloader import load_data_dataloader
+    train_loader,val_loader,_,_ = load_data_dataloader()
     torch.manual_seed(args.seed)
     model = APSClassifier()
     model.fit(train_loader, val_loader, epochs=epochs,
