@@ -58,6 +58,7 @@ def run_training(args, epochs):
     return model
 
 
+
 def run_evaluation(args):
     torch.manual_seed(args.seed)
 
@@ -66,20 +67,26 @@ def run_evaluation(args):
     model.load_state_dict(checkpoint["model_state"])
     model.eval()
 
-    threshold = args.threshold if args.threshold is not None else joblib.load("train_test_threshold.pkl")
+    threshold = args.threshold if args.threshold is not None else checkpoint["threshold"]
 
-    # reuse the imputer/standardizer fitted on the training data
-    impute, standardize = joblib.load("impute_and_standardize.pkl")
     x_test, y_test = load_test_data()
     y_test = data_encode_test(y_test)
-    x_test, y_test = preprocess_test_data(x_test, y_test, impute, standardize)
 
-    x_tensor = torch.as_tensor(np.asarray(x_test), dtype=torch.float32)
+    # Apply the saved preprocessing parameters
+    x_test = x_test.to_numpy(dtype=np.float32)
+    imputer_statistics = checkpoint["imputer_statistics"].numpy()
+    scaler_mean = checkpoint["scaler_mean"].numpy()
+    scaler_scale = checkpoint["scaler_scale"].numpy()
+
+    x_test = np.where(np.isnan(x_test), imputer_statistics, x_test)
+    x_test = (x_test - scaler_mean) / scaler_scale
+
+    x_tensor = torch.as_tensor(x_test, dtype=torch.float32)
+    y_true = y_test.to_numpy()
 
     with torch.no_grad():
         probabilities = F.softmax(model(x_tensor), dim=1)[:, 1].cpu().numpy()
 
-    y_true = np.asarray(y_test)
     predictions = (probabilities >= threshold).astype(int)
     fp = int(np.sum((predictions == 1) & (y_true == 0)))
     fn = int(np.sum((predictions == 0) & (y_true == 1)))
