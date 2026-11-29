@@ -125,4 +125,4 @@ class APSClassifier(nn.Module):
         print("Saved best epoch:", checkpoint["best_epoch"] + 1)
 
         self.load_state_dict(checkpoint["model_state"])
-        #self.optimizer.load_state_dict(checkpoint["optimizer_state"])
+        self.optimizer.load_state_dict(checkpoint["optimizer_state"])
